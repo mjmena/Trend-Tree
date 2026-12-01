@@ -88,8 +88,9 @@ async function searchArticles(topic, windowDays, mode) {
         try {
           const result = await searchArticleList(topic, windowDays, mode, excludedDomain);
           if (result) return result;
+          err.message += ". No verified match from the recent GDELT Article List batches.";
         } catch (archiveError) {
-          console.warn(`GDELT Article List unavailable: ${archiveError.message}`);
+          err.message += `. Article List unavailable: ${archiveError.cause?.code || archiveError.message}`;
         }
         throw err;
       }

@@ -10,7 +10,7 @@ const time = minute.toISOString();
 const example = { url: "https://news.example.com/story", title: "Families swap pantry staples", domain: "news.example.com", lang: "en", date: time };
 const topic = '"pantry staples" OR "skincare branding"';
 
-async function outage(t, articles, keyword = topic) {
+async function outage(t, articles, keyword = topic, missingStamp) {
   const replies = [];
   const requests = [];
   t.mock.method(globalThis, "fetch", async url => {
@@ -19,6 +19,7 @@ async function outage(t, articles, keyword = topic) {
     if (path.hostname === "api.gdeltproject.org") return new Response("Please limit requests", { status: 429, headers: { "Retry-After": "120" } });
     if (path.pathname.endsWith("feed.rss")) return new Response(`<rss><channel><item><pubDate>${minute.toUTCString()}</pubDate></item></channel></rss>`);
     if (path.pathname.endsWith(".TXT")) return new Response("example.com\tUS\tUnited States\nexample.ca\tCA\tCanada\n");
+    if (missingStamp && path.pathname.includes(missingStamp)) return new Response("", { status: 404 });
     if (path.pathname.endsWith(".gal.json.gz")) return new Response(gzipSync(articles.map(a => JSON.stringify(a)).join("\n")));
     throw new Error("Unexpected data source");
   });
@@ -64,4 +65,12 @@ test("an exclusion alone cannot fill a failed search with unrelated archive arti
   const { result, requests } = await outage(t, [example], "-fashion");
   await assert.rejects(result, /temporarily unavailable/);
   assert.equal(requests.length, 1);
+});
+
+test("a just-announced file still publishing does not hide an available previous release", async (t) => {
+  const stamp = time.replace(/[-:]/g, "").replace("T", "").slice(0, 12);
+  const { result } = await outage(t, [example], topic, stamp);
+  const data = await result;
+  assert.equal(data.count, 1);
+  assert.deepEqual(data.coverage.batch_minutes_utc, [new Date(minute.getTime() - 15 * 60_000).toISOString()]);
 });

@@ -1,8 +1,9 @@
 import { gunzipSync } from "node:zlib";
 import { queryClauses } from "./query.mjs";
 
-const archive = "https://data.gdeltproject.org/gdeltv3/gal/";
-const outletCountries = "https://data.gdeltproject.org/blog/2018-news-outlets-by-country-may2018-update/MASTER-GDELTDOMAINSBYCOUNTRY-MAY2018.TXT";
+const dataBucket = "https://storage.googleapis.com/data.gdeltproject.org";
+const archive = `${dataBucket}/gdeltv3/gal/`;
+const outletCountries = `${dataBucket}/blog/2018-news-outlets-by-country-may2018-update/MASTER-GDELTDOMAINSBYCOUNTRY-MAY2018.TXT`;
 let countries;
 
 async function loadCountries(signal) {
@@ -67,12 +68,16 @@ export async function searchArticleList(topic, days, mode, excludedDomain) {
     const minute = Date.parse(match[1]);
     if (minute <= now && minute >= now - 3_600_000) feedMinutes.add(minute);
   }
-  const minutes = [...feedMinutes].sort((a, b) => b - a).slice(0, 4);
-  if (!minutes.length) return null;
-
-  const batches = await Promise.all(minutes.map(minute => readBatch(minute, signal)));
+  const current = [...feedMinutes].sort((a, b) => b - a).slice(0, 3);
+  if (!current.length) return null;
+  // The feed can announce a quarter-hour release before its gzip objects are available.
+  const minutes = [...new Set([...current, ...current.map(time => time - 15 * 60_000)])];
+  const reads = await Promise.allSettled(minutes.map(minute => readBatch(minute, signal)));
+  const batches = reads.flatMap((read, index) =>
+    read.status === "fulfilled" ? [{ minute: minutes[index], rows: read.value }] : []);
+  if (!batches.length) throw new Error(`No published GDELT article batch available: ${reads[0].reason?.message}`);
   const candidates = new Map();
-  for (const rows of batches) {
+  for (const { rows } of batches) {
     for (const row of rows) {
       const timestamp = Date.parse(row.date);
       if (row.lang !== "en" || !row.title || !Number.isFinite(timestamp) ||
@@ -96,7 +101,7 @@ export async function searchArticleList(topic, days, mode, excludedDomain) {
     })),
     coverage: {
       dataset: "gdelt_article_list", complete_window: false, searched_fields: ["title", "description"],
-      batch_minutes_utc: minutes.map(time => new Date(time).toISOString()),
+      batch_minutes_utc: batches.map(batch => new Date(batch.minute).toISOString()),
       source_country_lookup: outletCountries,
     },
   };
