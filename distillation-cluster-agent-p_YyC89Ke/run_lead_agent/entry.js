@@ -182,7 +182,7 @@ const INGEST_SCHEMAS = {
   },
   ingest_search_gdelt: {
     name: "ingest_search_gdelt",
-    description: "Search GDELT global news index. Returns up to ~150 articles. ~20-30s. Writes to STG_EXTERNAL_SIGNALS.",
+    description: 'Search GDELT for up to 75 US English news articles. Use keywords, "exact phrases", or (word OR "another phrase"). If GDELT reports a cooldown, continue with other evidence.',
     input_schema: { type: "object", properties: { topic: { type: "string" }, window_days: { type: "integer" }, mode: { type: "string", enum: ["ArtList", "ArtRecent"] } }, required: ["topic"] },
   },
   ingest_search_google_trends: {

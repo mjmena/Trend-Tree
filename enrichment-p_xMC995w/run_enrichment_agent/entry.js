@@ -122,11 +122,11 @@ const INGEST_SCHEMAS = {
   ingest_search_gdelt: {
     name: "ingest_search_gdelt",
     description:
-      "Search GDELT global news index for articles matching a topic. Returns up to ~150 articles with title, domain, url, published_at, language, tone. Latency ~20-30s due to GDELT rate limits. Use for hard-news corroboration of social_proof items.",
+      "Search GDELT for up to 75 US English news articles to corroborate social_proof items. If GDELT reports a cooldown, continue with other evidence.",
     input_schema: {
       type: "object",
       properties: {
-        topic: { type: "string", description: "GDELT-syntax query (quotes, OR, NEAR/N supported)." },
+        topic: { type: "string", description: 'Use keywords, "exact phrases", or (word OR "another phrase"). For proximity use near5:"first second".' },
         window_days: { type: "integer", description: "Days back from today (default 7, max 30)." },
         mode: { type: "string", enum: ["ArtList", "ArtRecent"], description: "Default ArtList (relevance-ranked)." },
       },

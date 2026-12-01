@@ -4,6 +4,7 @@
 // + excluded-domain filter from ingestion/gdelt-p_ezCwalz/fetch_source/entry.js.
 
 import crypto from "crypto";
+import { docQuery } from "./query.mjs";
 
 const GDELT_DOC_URL = "https://api.gdeltproject.org/api/v2/doc/doc";
 
@@ -14,41 +15,74 @@ const EXCLUDED_DOMAINS = [
   "seekingalpha.com", "investorplace.com",
 ];
 
-function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+const RETRY_DELAY_MS = 6_000;
+const FETCH_BUDGET_MS = 42_000;
 
-async function fetchArticles(topic, windowDays, mode) {
-  const fullQuery = `${topic} sourcecountry:US sourcelang:english`;
-  const params = new URLSearchParams({
-    query: fullQuery,
-    mode,
-    format: "json",
-    maxrecords: "75", // matches legacy batch ingester; >150 reliably 429s
-    timespan: `${windowDays}d`,
-  });
-  // GDELT silently drops requests with no User-Agent (or undici's default
-  // node-fetch UA). Set a real-looking UA + Accept header. Also use an
-  // explicit timeout so transient hangs surface as catchable errors
-  // instead of pegging the lambda at the 90s timeout.
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 25_000);
+function providerError(message, retryAfterMs) {
+  return Object.assign(new Error(message), { retryAfterMs });
+}
+
+function retryDelay(header) {
+  if (!header) return RETRY_DELAY_MS;
+  const seconds = Number(header);
+  const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now();
+  return Number.isFinite(delay) ? Math.max(RETRY_DELAY_MS, delay) : RETRY_DELAY_MS;
+}
+
+async function fetchArticles(params, timeoutMs) {
   let resp;
+  let text;
   try {
     resp = await fetch(`${GDELT_DOC_URL}?${params}`, {
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; TrendTreeBot/1.0; +https://mcclatchy.com)",
         Accept: "application/json",
       },
-      signal: ctrl.signal,
+      signal: AbortSignal.timeout(timeoutMs),
     });
-  } finally {
-    clearTimeout(timer);
+    text = (await resp.text()).trim();
+  } catch (err) {
+    throw providerError(`GDELT connection failed: ${err.cause?.code || err.message}`, RETRY_DELAY_MS);
   }
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  const text = await resp.text();
-  if (!text.startsWith("{") && !text.startsWith("[")) {
-    throw new Error(`GDELT rate limit: ${text.slice(0, 100)}`);
+  if (resp.status === 429 || resp.status === 408 || resp.status >= 500 || /^(please limit requests|too many requests)/i.test(text)) {
+    const delay = retryDelay(resp.headers.get("retry-after"));
+    throw providerError(`GDELT temporarily unavailable (HTTP ${resp.status}, retry after ${Math.ceil(delay / 1000)}s)`, delay);
   }
-  return JSON.parse(text);
+  if (!resp.ok) throw new Error(`GDELT returned HTTP ${resp.status}`);
+  if (!text.startsWith("{")) {
+    if (!text || text.startsWith("<")) throw providerError("GDELT returned no article data", RETRY_DELAY_MS);
+    throw Object.assign(new Error(`GDELT rejected the query: ${text.slice(0, 200)}`), { status: 422 });
+  }
+  const data = JSON.parse(text);
+  if (!Array.isArray(data.articles) && Object.keys(data).length) {
+    throw new Error("GDELT returned an unrecognized article response");
+  }
+  return data;
+}
+
+async function searchArticles(topic, windowDays, mode) {
+  const params = new URLSearchParams({
+    query: `${docQuery(topic)} sourcecountry:US sourcelang:english`,
+    mode: "ArtList",
+    format: "json",
+    maxrecords: "75",
+    timespan: `${windowDays}d`,
+  });
+  if (mode === "ArtRecent") params.set("sort", "DateDesc");
+
+  // The agent callers have 60 seconds for the complete workflow, including the warehouse write.
+  const deadline = Date.now() + FETCH_BUDGET_MS;
+  for (let attempt = 1; ; attempt++) {
+    const remaining = Math.max(1, deadline - Date.now());
+    try {
+      return await fetchArticles(params, Math.min(16_000, remaining));
+    } catch (err) {
+      const delay = err.retryAfterMs;
+      if (!delay || attempt >= 3 || Date.now() + delay + 5_000 > deadline) throw err;
+      console.warn(`${err.message}. Retrying in ${delay / 1000}s`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
 }
 
 export default defineComponent({
@@ -61,20 +95,18 @@ export default defineComponent({
     const windowDays = Number(this.window_days) || 7;
     const mode = this.mode || "ArtList";
 
-    // GDELT routinely returns rate-limit text, HTTP 429, OR drops the TCP
-    // connection ("fetch failed" from undici). Retry once on ANY error
-    // after a 10s back-off; only throw if the retry also fails.
     let data;
     try {
-      data = await fetchArticles(this.topic, windowDays, mode);
-    } catch (e) {
-      console.log(`GDELT first attempt failed (${e.message}); waiting 10s and retrying once`);
-      await sleep(10000);
-      try {
-        data = await fetchArticles(this.topic, windowDays, mode);
-      } catch (e2) {
-        throw new Error(`GDELT failed twice (last: ${e2.message}; first: ${e.message})`);
-      }
+      data = await searchArticles(this.topic, windowDays, mode);
+    } catch (err) {
+      const retryable = Number.isFinite(err.retryAfterMs);
+      await $.respond({
+        immediate: true,
+        status: retryable ? 503 : (err.status || 502),
+        headers: retryable ? { "Retry-After": String(Math.ceil(err.retryAfterMs / 1000)) } : {},
+        body: { tool: "ingest_search_gdelt", error: err.message, retryable, persisted_to_snowflake: false },
+      });
+      throw err;
     }
 
     const signals = [];
@@ -104,6 +136,7 @@ export default defineComponent({
       signals.push({
         SIGNAL_ID: signalId,
         SOURCE_NAME: "gdelt",
+        URL: url,
         SIGNAL_TIMESTAMP: ts,
         SIGNAL_TITLE: title,
         SIGNAL_TEXT: `Source: ${domain} | ${title}`,

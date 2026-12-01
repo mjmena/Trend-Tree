@@ -14,7 +14,7 @@ steps:
     trigger_event: "{{steps.trigger.event}}"
 - namespace: fetch_search
   runtime: nodejs20.x
-  uses: "./fetch_search/entry.js"
+  uses: "./fetch_search/entry.mjs"
   props:
     topic: "{{steps.handle_request.$return_value.topic}}"
     window_days: "{{steps.handle_request.$return_value.window_days}}"
@@ -27,18 +27,12 @@ steps:
       authProvisionId: apn_yghdQYJ
     sql:
       value: |-
-        CALL MCC_RAW.MARKETING_DEV.MERGE_EXTERNAL_SIGNALS(
-          $${{steps.fetch_search.$return_value.signals_json}}$$,
-          '{{steps.handle_request.$return_value.agent_session_id}}',
-          500
-        )
+        CALL MCC_RAW.MARKETING_DEV.MERGE_EXTERNAL_SIGNALS(:1, :2, 500)
       query: |-
-        CALL MCC_RAW.MARKETING_DEV.MERGE_EXTERNAL_SIGNALS(
-          $${{steps.fetch_search.$return_value.signals_json}}$$,
-          '{{steps.handle_request.$return_value.agent_session_id}}',
-          500
-        )
-    params: []
+        CALL MCC_RAW.MARKETING_DEV.MERGE_EXTERNAL_SIGNALS(:1, :2, 500)
+      params:
+      - "{{steps.fetch_search.$return_value.signals_json}}"
+      - "{{steps.handle_request.$return_value.agent_session_id}}"
 - namespace: respond
   runtime: nodejs20.x
   uses: "./respond/entry.js"
