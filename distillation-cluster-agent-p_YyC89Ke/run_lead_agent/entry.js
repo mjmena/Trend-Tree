@@ -398,7 +398,7 @@ async function ingestBluesky(input, ctx) {
   return postJson(ctx.endpoints?.ingest_search_bluesky, { query: input.query, limit: input.limit ?? 25, sort: input.sort ?? "latest", agent_session_id: ctx.agent_session_id }, { timeoutMs: 30_000 });
 }
 async function ingestGdelt(input, ctx) {
-  return postJson(ctx.endpoints?.ingest_search_gdelt, { topic: input.topic, window_days: input.window_days ?? 7, mode: input.mode ?? "ArtList", agent_session_id: ctx.agent_session_id }, { timeoutMs: 60_000 });
+  return postJson(ctx.endpoints?.ingest_search_gdelt, { topic: input.topic, window_days: input.window_days ?? 7, mode: input.mode ?? "ArtList", agent_session_id: ctx.agent_session_id }, { timeoutMs: 75_000 });
 }
 async function ingestGoogleTrends(input, ctx) {
   return postJson(ctx.endpoints?.ingest_search_google_trends, { keyword: input.keyword, geo: input.geo ?? "US", timeframe: input.timeframe ?? "now 7-d", agent_session_id: ctx.agent_session_id }, { timeoutMs: 90_000 });

@@ -14,6 +14,7 @@ const article = {
 async function runSearch(t, topic, mode, reply) {
   const queries = [];
   t.mock.method(globalThis, "fetch", async (url) => {
+    if (new URL(url).hostname !== "api.gdeltproject.org") return new Response("", { status: 503 });
     queries.push(new URL(url).searchParams);
     return reply(queries.length);
   });

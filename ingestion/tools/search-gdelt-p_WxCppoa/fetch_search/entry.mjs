@@ -5,6 +5,7 @@
 
 import crypto from "crypto";
 import { docQuery } from "./query.mjs";
+import { searchArticleList } from "./article_list.mjs";
 
 const GDELT_DOC_URL = "https://api.gdeltproject.org/api/v2/doc/doc";
 
@@ -16,7 +17,11 @@ const EXCLUDED_DOMAINS = [
 ];
 
 const RETRY_DELAY_MS = 6_000;
-const FETCH_BUDGET_MS = 42_000;
+const FETCH_BUDGET_MS = 35_000;
+
+function excludedDomain(domain) {
+  return EXCLUDED_DOMAINS.some(d => domain === d || domain.endsWith(`.${d}`));
+}
 
 function providerError(message, retryAfterMs) {
   return Object.assign(new Error(message), { retryAfterMs });
@@ -70,15 +75,24 @@ async function searchArticles(topic, windowDays, mode) {
   });
   if (mode === "ArtRecent") params.set("sort", "DateDesc");
 
-  // The agent callers have 60 seconds for the complete workflow, including the warehouse write.
+  // Reserve time for the published Article List and the warehouse write within the agent call.
   const deadline = Date.now() + FETCH_BUDGET_MS;
   for (let attempt = 1; ; attempt++) {
     const remaining = Math.max(1, deadline - Date.now());
     try {
-      return await fetchArticles(params, Math.min(16_000, remaining));
+      return await fetchArticles(params, Math.min(25_000, remaining));
     } catch (err) {
       const delay = err.retryAfterMs;
-      if (!delay || attempt >= 3 || Date.now() + delay + 5_000 > deadline) throw err;
+      if (!delay) throw err;
+      if (attempt >= 3 || Date.now() + delay + 5_000 > deadline) {
+        try {
+          const result = await searchArticleList(topic, windowDays, mode, excludedDomain);
+          if (result) return result;
+        } catch (archiveError) {
+          console.warn(`GDELT Article List unavailable: ${archiveError.message}`);
+        }
+        throw err;
+      }
       console.warn(`${err.message}. Retrying in ${delay / 1000}s`);
       await new Promise(resolve => setTimeout(resolve, delay));
     }
@@ -117,7 +131,7 @@ export default defineComponent({
       const url = article.url || "";
       if (!url || seenUrls.has(url)) continue;
       const articleDomain = (article.domain || "").toLowerCase();
-      if (EXCLUDED_DOMAINS.some((d) => articleDomain === d || articleDomain.endsWith(`.${d}`))) continue;
+      if (excludedDomain(articleDomain)) continue;
       const lang = (article.language || "").toLowerCase();
       if (lang && lang !== "english") continue;
       seenUrls.add(url);
@@ -145,6 +159,7 @@ export default defineComponent({
           language: article.language || "",
           image_url: article.socialimage || "",
           search_topic: this.topic,
+          ...(data.coverage && { coverage: data.coverage }),
         }),
       });
 
@@ -168,6 +183,7 @@ export default defineComponent({
       articles,
       count: articles.length,
       topic: this.topic,
+      ...(data.coverage && { coverage: data.coverage }),
     };
   },
 });

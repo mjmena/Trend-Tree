@@ -26,6 +26,7 @@ The pipeline knows about ~14 sources today; several are paused, retired, or on-d
 
 - **What it is** — GDELT (Global Database of Events, Language, and Tone) — a news-monitoring index covering thousands of publishers worldwide. The **passive GDELT batch ingester was retired 2026-04-26**; `gdelt` rows now come **only** from the `search-gdelt` agent search tool.
 - **Provides** — News articles tagged by theme, location, sentiment.
+- **Search coverage** — During a DOC API outage, the tool can return matching English headlines and descriptions from the latest published GDELT Article List batches. It uses GDELT’s outlet-country lookup to select US publishers. These results include `coverage.complete_window = false` and the batch times. A batch with no matching articles leaves the full search unavailable.
 - **Cadence** — On-demand — called by the distillation and enrichment agents, not on a fixed schedule.
 - **Publisher** — Extracted from `METADATA:domain` per article; many publishers (NYT, WaPo, BBC, etc.).
 - **Reliability** — Canonical.

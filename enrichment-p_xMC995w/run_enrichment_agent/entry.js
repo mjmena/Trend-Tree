@@ -514,7 +514,7 @@ async function ingestGdelt(input, ctx) {
     window_days: input.window_days ?? 7,
     mode: input.mode ?? "ArtList",
     agent_session_id: ctx.agent_session_id,
-  }, { timeoutMs: 60_000 });
+  }, { timeoutMs: 75_000 });
 }
 async function ingestGoogleTrends(input, ctx) {
   return postJson(ctx.endpoints?.ingest_search_google_trends, {
