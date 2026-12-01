@@ -20,6 +20,7 @@ export default defineComponent({
       topic: fr.topic || null,
       count: fr.count || 0,
       articles,
+      ...(fr.coverage && { coverage: fr.coverage }),
       persisted_to_snowflake: !!upsertOk && !merge?.error,
       error: fr.error || null,
     };

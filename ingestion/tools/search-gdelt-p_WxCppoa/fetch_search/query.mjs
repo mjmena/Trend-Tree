@@ -13,7 +13,7 @@ function keyword(token) {
   return token;
 }
 
-export function docQuery(topic) {
+export function queryClauses(topic) {
   const tokens = topic.match(/(?:[^()\s"]+|"[^"]*")+|[()"]/gu) || [];
   let index = 0;
 
@@ -54,6 +54,11 @@ export function docQuery(topic) {
 
   const clauses = disjunction();
   if (index !== tokens.length) throw invalidQuery("unbalanced parentheses");
+  return clauses;
+}
+
+export function docQuery(topic) {
+  const clauses = queryClauses(topic);
   const query = clauses.map(words => words.length === 1 ? words[0] : `(${words.join(" OR ")})`).join(" ");
   if (query.length > 800) throw invalidQuery("simplify the Boolean expression");
   return query;
