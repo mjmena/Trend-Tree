@@ -10,12 +10,12 @@ triggers:
 steps:
 - namespace: fetch_source
   runtime: nodejs20.x
-  uses: "./fetch_source/entry.js"
+  uses: "./fetch_source/entry.mjs"
 - namespace: upsert_signals
   runtime: nodejs20.x
   uses: "./upsert_signals/entry.js"
   props:
     snowflake:
       authProvisionId: apn_yghdQYJ
-    target_table: STG_EXTERNAL_SIGNALS
+    target_table: STG_EXTERNAL_SIGNALS_TEST
 
